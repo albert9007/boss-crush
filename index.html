@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Boss Crush Demo</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0d0d1a;
+  color: #eee;
+  font-family: 'Helvetica Neue', Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100vh;
+  padding: 16px;
+  user-select: none;
+}
+.game-container {
+  display: flex;
+  gap: 20px;
+  max-width: 1100px;
+}
+.board-section { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.board {
+  display: grid;
+  grid-template-columns: repeat(10, 44px);
+  grid-template-rows: repeat(10, 44px);
+  gap: 2px;
+  background: #0a0f1e;
+  padding: 6px; border-radius: 10px;
+  border: 2px solid #1a2744;
+  box-shadow: inset 0 0 30px rgba(0,0,0,0.6), 0 0 20px rgba(0,0,0,0.4);
+}
+.cell {
+  width: 44px; height: 44px; border-radius: 8px;
+  cursor: pointer; transition: transform 0.12s ease;
+  position: relative; overflow: hidden;
+}
+.cell::before {
+  content: attr(data-shape);
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 20px;
+  color: rgba(255,255,255,0.85);
+  text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  pointer-events: none;
+  z-index: 1;
+}
+.cell::after {
+  content: ''; position: absolute;
+  bottom: 3px; left: 6px; right: 6px; height: 6px;
+  border-radius: 50%; background: rgba(0,0,0,0.12); pointer-events: none;
+}
+.cell:hover { transform: scale(1.08); z-index: 1; }
+.cell.highlight { animation: highlightPulse 0.5s infinite alternate ease-in-out; z-index: 2; }
+@keyframes highlightPulse {
+  0% { transform: scale(1.0); filter: brightness(1.1); }
+  100% { transform: scale(1.12); filter: brightness(1.4); }
+}
+.cell.empty { background: transparent !important; cursor: default; box-shadow: none !important; border: none !important; }
+.cell.empty::before, .cell.empty::after { display: none; }
+.cell.empty:hover { transform: none; }
+.cell.eliminating { animation: eliminateBlock 0.3s ease-out forwards; }
+@keyframes eliminateBlock {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.3); opacity: 0.7; }
+  100% { transform: scale(0); opacity: 0; }
+}
+.color-red { background: linear-gradient(145deg, #ff6b6b, #c0392b); border: 1px solid #a93226; box-shadow: 0 3px 6px rgba(192,57,43,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-blue { background: linear-gradient(145deg, #5dade2, #2471a3); border: 1px solid #1a5276; box-shadow: 0 3px 6px rgba(36,113,163,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-green { background: linear-gradient(145deg, #58d68d, #1e8449); border: 1px solid #186a3b; box-shadow: 0 3px 6px rgba(30,132,73,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-yellow { background: linear-gradient(145deg, #f9e154, #d4ac0d); border: 1px solid #b7950b; box-shadow: 0 3px 6px rgba(212,172,13,0.4), inset 0 1px 0 rgba(255,255,255,0.2); }
+.color-purple { background: linear-gradient(145deg, #c39bd3, #7d3c98); border: 1px solid #6c3483; box-shadow: 0 3px 6px rgba(125,60,152,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-orange { background: linear-gradient(145deg, #f0a050, #d35400); border: 1px solid #b34700; box-shadow: 0 3px 6px rgba(211,84,0,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-cyan { background: linear-gradient(145deg, #5de2d5, #0e8c7f); border: 1px solid #0b6e64; box-shadow: 0 3px 6px rgba(14,140,127,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+.color-pink { background: linear-gradient(145deg, #f78fb3, #c44569); border: 1px solid #a33a57; box-shadow: 0 3px 6px rgba(196,69,105,0.4), inset 0 1px 0 rgba(255,255,255,0.15); }
+
+.highlight-count {
+  position: absolute; top: -8px; right: -8px;
+  background: #fff; color: #1a1a2e;
+  font-size: 11px; font-weight: bold;
+  width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  z-index: 10; box-shadow: 0 2px 4px rgba(0,0,0,0.3); pointer-events: none;
+}
+.board-hint { font-size: 13px; color: #555; text-align: center; min-height: 20px; }
+.board-hint.active { color: #f39c12; }
+
+/* Battle panel */
+.battle-panel { display: flex; flex-direction: column; gap: 12px; min-width: 300px; }
+.battle-arena {
+  background: linear-gradient(180deg, #1a0a2e 0%, #0d1527 50%, #0a1a0a 100%);
+  border-radius: 12px; border: 1px solid #2a1a4e;
+  padding: 16px; position: relative; overflow: hidden; min-height: 240px;
+}
+.battle-arena::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+  background: radial-gradient(ellipse at 50% 80%, rgba(100,50,150,0.1) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+/* Level indicator */
+.level-tag {
+  position: absolute; top: 8px; right: 12px;
+  font-size: 12px; color: #f39c12;
+  background: rgba(243,156,18,0.15); padding: 2px 10px;
+  border-radius: 10px; border: 1px solid rgba(243,156,18,0.3);
+}
+
+/* Boss */
+.boss-area { display: flex; flex-direction: column; align-items: center; margin-bottom: 20px; }
+.boss-sprite { width: 80px; height: 80px; position: relative; margin-bottom: 8px; }
+.boss-body {
+  width: 70px; height: 60px;
+  background: linear-gradient(145deg, #8e44ad, #4a0e6b);
+  border-radius: 12px 12px 20px 20px;
+  position: absolute; bottom: 0; left: 5px;
+  box-shadow: 0 4px 12px rgba(142,68,173,0.5); border: 2px solid #a855c7;
+}
+.boss-body::before {
+  content: ''; position: absolute;
+  top: 3px; left: 6px; right: 6px; height: 30%;
+  border-radius: 8px 8px 50% 50%;
+  background: linear-gradient(180deg, rgba(255,255,255,0.2), transparent);
+}
+.boss-eye { width: 14px; height: 16px; background: #fff; border-radius: 50%; position: absolute; top: 14px; box-shadow: inset 0 0 4px rgba(0,0,0,0.1); }
+.boss-eye::after { content: ''; width: 8px; height: 8px; background: #e74c3c; border-radius: 50%; position: absolute; bottom: 2px; left: 3px; box-shadow: 0 0 6px rgba(231,76,60,0.6); }
+.boss-eye.left { left: 14px; } .boss-eye.right { right: 14px; }
+.boss-mouth { width: 24px; height: 10px; border: 3px solid #c0392b; border-top: none; border-radius: 0 0 12px 12px; position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); }
+.boss-horn { width: 0; height: 0; border-left: 8px solid transparent; border-right: 8px solid transparent; border-bottom: 20px solid #a855c7; position: absolute; top: -16px; filter: drop-shadow(0 0 4px rgba(168,85,199,0.5)); }
+.boss-horn.left { left: 10px; transform: rotate(-15deg); } .boss-horn.right { right: 10px; transform: rotate(15deg); }
+.boss-name-tag { font-size: 16px; font-weight: bold; color: #c39bd3; text-shadow: 0 0 10px rgba(195,155,211,0.5); margin-bottom: 4px; }
+.boss-hp-bar { width: 100%; height: 16px; background: #1a1a2e; border-radius: 8px; overflow: hidden; border: 1px solid #333; position: relative; }
+.boss-hp-fill { height: 100%; background: linear-gradient(90deg, #8e44ad, #c0392b); transition: width 0.3s; border-radius: 8px; position: relative; }
+.boss-hp-fill::after { content: ''; position: absolute; top: 1px; left: 2px; right: 2px; height: 40%; background: linear-gradient(180deg, rgba(255,255,255,0.25), transparent); border-radius: 6px; }
+.boss-hp-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 10px; font-weight: bold; text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+.boss-attack-bar { width: 100%; height: 4px; background: #222; border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.boss-attack-fill { height: 100%; background: linear-gradient(90deg, #e74c3c, #ff6b6b); transition: width 0.05s linear; }
+.vs-divider { text-align: center; font-size: 18px; font-weight: bold; color: #f39c12; text-shadow: 0 0 10px rgba(243,156,18,0.5); margin: 4px 0; letter-spacing: 4px; }
+
+/* Player */
+.player-area { display: flex; flex-direction: column; align-items: center; }
+.player-sprite { width: 60px; height: 60px; position: relative; margin-bottom: 8px; }
+.player-body {
+  width: 50px; height: 44px;
+  background: linear-gradient(145deg, #3498db, #1a5276);
+  border-radius: 10px 10px 14px 14px;
+  position: absolute; bottom: 0; left: 5px;
+  box-shadow: 0 4px 10px rgba(52,152,219,0.4); border: 2px solid #5dade2;
+}
+.player-body::before { content: ''; position: absolute; top: 3px; left: 5px; right: 5px; height: 30%; border-radius: 6px 6px 50% 50%; background: linear-gradient(180deg, rgba(255,255,255,0.25), transparent); }
+.player-eye { width: 10px; height: 12px; background: #fff; border-radius: 50%; position: absolute; top: 10px; box-shadow: inset 0 0 3px rgba(0,0,0,0.1); }
+.player-eye::after { content: ''; width: 6px; height: 6px; background: #2c3e50; border-radius: 50%; position: absolute; bottom: 1px; left: 2px; }
+.player-eye.left { left: 10px; } .player-eye.right { right: 10px; }
+.player-smile { width: 14px; height: 6px; border: 2px solid #2ecc71; border-top: none; border-radius: 0 0 8px 8px; position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); }
+.player-name-tag { font-size: 14px; font-weight: bold; color: #5dade2; text-shadow: 0 0 8px rgba(93,173,226,0.4); margin-bottom: 4px; }
+.player-hp-bar { width: 100%; height: 14px; background: #1a1a2e; border-radius: 7px; overflow: hidden; border: 1px solid #333; position: relative; }
+.player-hp-fill { height: 100%; background: linear-gradient(90deg, #27ae60, #2ecc71); transition: width 0.3s; border-radius: 7px; position: relative; }
+.player-hp-fill::after { content: ''; position: absolute; top: 1px; left: 2px; right: 2px; height: 40%; background: linear-gradient(180deg, rgba(255,255,255,0.3), transparent); border-radius: 5px; }
+.player-hp-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-size: 10px; font-weight: bold; text-shadow: 0 1px 2px rgba(0,0,0,0.8); }
+
+.damage-display { background: linear-gradient(135deg, #1a1a2e, #2c1a0e); border-radius: 10px; border: 1px solid #3a2a0e; padding: 10px; text-align: center; }
+.damage-label { font-size: 11px; color: #888; letter-spacing: 2px; text-transform: uppercase; }
+.damage-number { font-size: 32px; font-weight: bold; color: #f39c12; text-shadow: 0 0 15px rgba(243,156,18,0.4); }
+.buffs-bar { display: flex; gap: 6px; flex-wrap: wrap; min-height: 24px; }
+.buff-tag { font-size: 10px; padding: 3px 8px; border-radius: 10px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.1); }
+.game-timer { font-size: 12px; color: #555; text-align: center; font-variant-numeric: tabular-nums; }
+
+/* Skills */
+.skills-section { display: flex; flex-direction: column; gap: 6px; }
+.skills-label { font-size: 11px; color: #555; letter-spacing: 1px; text-transform: uppercase; }
+.skill-btn {
+  display: flex; align-items: center; gap: 8px;
+  background: #1a1a2e; border: 1px solid #2a2a3e;
+  border-radius: 10px; padding: 8px 10px;
+  cursor: pointer; transition: all 0.2s;
+  position: relative; overflow: hidden;
+}
+.skill-btn:hover { background: #252540; }
+.skill-btn.locked { opacity: 0.5; cursor: default; }
+.skill-btn.locked:hover { background: #1a1a2e; }
+.skill-btn.ready { border-color: rgba(255,255,255,0.3); animation: skillReady 1s infinite alternate ease-in-out; }
+@keyframes skillReady { 0% { box-shadow: 0 0 8px rgba(255,255,255,0.15); } 100% { box-shadow: 0 0 20px rgba(255,255,255,0.3); } }
+.skill-btn.ready-red { border-color: rgba(231,76,60,0.6); animation-name: skillReadyRed; }
+@keyframes skillReadyRed { 0% { box-shadow: 0 0 8px rgba(231,76,60,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(231,76,60,0.5); background: #2a1215; } }
+.skill-btn.ready-blue { border-color: rgba(52,152,219,0.6); animation-name: skillReadyBlue; }
+@keyframes skillReadyBlue { 0% { box-shadow: 0 0 8px rgba(52,152,219,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(52,152,219,0.5); background: #0f1a2a; } }
+.skill-btn.ready-green { border-color: rgba(46,204,113,0.6); animation-name: skillReadyGreen; }
+@keyframes skillReadyGreen { 0% { box-shadow: 0 0 8px rgba(46,204,113,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(46,204,113,0.5); background: #0f2a15; } }
+.skill-btn.ready-yellow { border-color: rgba(243,156,18,0.6); animation-name: skillReadyYellow; }
+@keyframes skillReadyYellow { 0% { box-shadow: 0 0 8px rgba(243,156,18,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(243,156,18,0.5); background: #2a2210; } }
+.skill-btn.ready-purple { border-color: rgba(155,89,182,0.6); animation-name: skillReadyPurple; }
+@keyframes skillReadyPurple { 0% { box-shadow: 0 0 8px rgba(155,89,182,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(155,89,182,0.5); background: #1f1228; } }
+.skill-btn.ready-orange { border-color: rgba(211,84,0,0.6); animation-name: skillReadyOrange; }
+@keyframes skillReadyOrange { 0% { box-shadow: 0 0 8px rgba(211,84,0,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(211,84,0,0.5); background: #2a1a0a; } }
+.skill-btn.ready-cyan { border-color: rgba(14,140,127,0.6); animation-name: skillReadyCyan; }
+@keyframes skillReadyCyan { 0% { box-shadow: 0 0 8px rgba(14,140,127,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(14,140,127,0.5); background: #0a2a28; } }
+.skill-btn.ready-pink { border-color: rgba(196,69,105,0.6); animation-name: skillReadyPink; }
+@keyframes skillReadyPink { 0% { box-shadow: 0 0 8px rgba(196,69,105,0.2); background: #1a1a2e; } 100% { box-shadow: 0 0 24px rgba(196,69,105,0.5); background: #2a1220; } }
+
+.skill-release-badge {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  font-size: 11px; font-weight: bold; padding: 2px 10px;
+  border-radius: 4px; color: #fff; letter-spacing: 1px;
+}
+.skill-release-badge.tier-small { background: rgba(255,255,255,0.15); animation: releasePulse 0.8s infinite alternate; }
+.skill-release-badge.tier-full { background: rgba(243,156,18,0.4); animation: releasePulse 0.8s infinite alternate; }
+@keyframes releasePulse { 0% { opacity: 0.6; } 100% { opacity: 1; } }
+
+.skill-icon-box { width: 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+.skill-info { flex: 1; min-width: 0; }
+.skill-name { font-size: 11px; font-weight: bold; color: #ccc; }
+.skill-bar-bg { height: 6px; background: #222; border-radius: 3px; overflow: hidden; margin-top: 3px; }
+.skill-bar-fill { height: 100%; border-radius: 3px; transition: width 0.2s; }
+.skill-bar-markers { position: relative; height: 8px; margin-top: 1px; }
+.skill-marker { position: absolute; top: 0; width: 1px; height: 6px; background: #444; }
+
+/* Bags */
+.bags-section { background: #1a1a2e; border-radius: 10px; border: 1px solid #2a2a3e; padding: 10px; display: flex; align-items: center; gap: 10px; }
+.bag-icon { font-size: 28px; }
+.bag-info { flex: 1; }
+.bag-count-text { font-size: 14px; font-weight: bold; color: #f39c12; }
+.bag-sub { font-size: 10px; color: #666; }
+.bag-btn { padding: 6px 14px; background: linear-gradient(135deg, #f39c12, #e67e22); color: #1a1a2e; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 12px; box-shadow: 0 2px 8px rgba(243,156,18,0.3); transition: all 0.2s; }
+.bag-btn:hover { transform: scale(1.05); box-shadow: 0 4px 12px rgba(243,156,18,0.5); }
+.bag-btn:disabled { background: #333; color: #666; cursor: default; box-shadow: none; }
+.bag-btn:disabled:hover { transform: none; }
+
+/* Floating text */
+.float-dmg { position: fixed; font-weight: bold; font-size: 22px; pointer-events: none; animation: floatUp 1s ease-out forwards; z-index: 100; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
+@keyframes floatUp { 0% { opacity: 1; transform: translateY(0) scale(1); } 30% { transform: translateY(-10px) scale(1.1); } 100% { opacity: 0; transform: translateY(-70px) scale(0.8); } }
+.screen-shake { animation: shake 0.4s ease-out; }
+@keyframes shake { 0% { transform: translate(0); } 15% { transform: translate(-8px, 4px); } 30% { transform: translate(6px, -6px); } 45% { transform: translate(-4px, 2px); } 60% { transform: translate(4px, -2px); } 75% { transform: translate(-2px, 1px); } 100% { transform: translate(0); } }
+
+.boss-sprite.hit .boss-body { animation: bossBodyHit 0.3s; }
+@keyframes bossBodyHit { 0%,100% { filter: none; } 50% { filter: brightness(2) saturate(0.5); } }
+.player-sprite.hit .player-body { animation: playerBodyHit 0.3s; }
+@keyframes playerBodyHit { 0%,100% { filter: none; } 50% { filter: brightness(0.5) saturate(2) hue-rotate(-30deg); } }
+
+.projectile { position: absolute; width: 12px; height: 12px; border-radius: 50%; pointer-events: none; z-index: 20; }
+.projectile-boss { background: radial-gradient(circle, #ff6b6b, #c0392b); box-shadow: 0 0 10px rgba(231,76,60,0.6); animation: projectileDown 0.4s ease-in forwards; }
+@keyframes projectileDown { 0% { top: 80px; opacity: 1; } 100% { top: 180px; opacity: 0; } }
+.projectile-player { background: radial-gradient(circle, #5dade2, #2471a3); box-shadow: 0 0 10px rgba(52,152,219,0.6); animation: projectileUp 0.4s ease-in forwards; }
+@keyframes projectileUp { 0% { bottom: 40px; opacity: 1; } 100% { bottom: 140px; opacity: 0; } }
+
+/* Overlays */
+.overlay {
+  display: none; position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.88);
+  z-index: 200;
+  justify-content: center; align-items: center;
+}
+.overlay.show { display: flex; }
+.overlay-box {
+  background: linear-gradient(135deg, #1a1a2e, #2a1a3e);
+  border: 1px solid #3a2a4e;
+  border-radius: 16px; padding: 36px; text-align: center;
+  max-width: 500px; width: 90%;
+}
+.overlay-box h2 { font-size: 26px; margin-bottom: 8px; }
+.overlay-box .sub { font-size: 13px; color: #888; margin-bottom: 20px; }
+.primary-btn {
+  padding: 12px 40px;
+  background: linear-gradient(135deg, #f39c12, #e67e22);
+  color: #1a1a2e; border: none; border-radius: 10px;
+  font-size: 16px; cursor: pointer; font-weight: bold;
+  box-shadow: 0 4px 16px rgba(243,156,18,0.4); transition: all 0.2s;
+  margin-top: 16px;
+}
+.primary-btn:hover { transform: scale(1.05); }
+.primary-btn:disabled { background: #555; color: #888; cursor: default; box-shadow: none; }
+.primary-btn:disabled:hover { transform: none; }
+
+/* Skill select */
+.skill-select-grid {
+  display: flex; flex-direction: column; gap: 8px;
+  margin: 16px 0; text-align: left;
+}
+.skill-select-item {
+  display: flex; align-items: center; gap: 10px;
+  background: #1a1a2e; border: 2px solid #2a2a3e;
+  border-radius: 10px; padding: 10px 14px; cursor: pointer;
+  transition: all 0.2s;
+}
+.skill-select-item:hover { background: #252540; }
+.skill-select-item.selected { border-color: #f39c12; background: #2a220e; }
+.skill-select-item.locked {
+  opacity: 0.4; cursor: default;
+  border-color: #333;
+}
+.skill-select-icon { font-size: 24px; width: 36px; text-align: center; }
+.skill-select-info { flex: 1; }
+.skill-select-name { font-size: 14px; font-weight: bold; }
+.skill-select-desc { font-size: 11px; color: #888; }
+.skill-select-tag { font-size: 10px; color: #f39c12; }
+.select-count { font-size: 13px; color: #f39c12; margin-top: 8px; }
+
+/* Victory */
+.victory-reward {
+  display: flex; flex-direction: column; gap: 8px;
+  margin: 16px 0; text-align: left;
+}
+.reward-item {
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(243,156,18,0.1); border: 1px solid rgba(243,156,18,0.3);
+  border-radius: 8px; padding: 10px; cursor: pointer;
+  transition: all 0.2s;
+}
+.reward-item:hover { background: rgba(243,156,18,0.2); }
+.reward-item.selected { border-color: #f39c12; background: rgba(243,156,18,0.25); }
+.reward-icon { font-size: 24px; width: 36px; text-align: center; }
+.reward-info { flex: 1; }
+.reward-name { font-size: 14px; font-weight: bold; }
+.reward-desc { font-size: 11px; color: #888; }
+.new-badge { font-size: 10px; color: #2ecc71; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<!-- Start screen -->
+<div class="overlay show" id="startOverlay">
+  <div class="overlay-box">
+    <h2 style="color:#f39c12">Boss Crush</h2>
+    <div class="sub">消除 x 技能 x Boss战</div>
+    <p style="color:#999;line-height:1.8;font-size:13px;margin-bottom:16px">
+      <b>单击</b>方块高亮选中同色区域<br>
+      <b>再次点击</b>确认消除，为技能充能<br>
+      技能就绪后<b>点击释放</b>攻击Boss<br>
+      能量溢出时<b>自动释放</b>，伤害指数增长
+    </p>
+    <button class="primary-btn" onclick="showSkillSelect()">开始挑战</button>
+  </div>
+</div>
+
+<!-- Skill select screen -->
+<div class="overlay" id="skillSelectOverlay">
+  <div class="overlay-box">
+    <h2 style="color:#5dade2">选择技能</h2>
+    <div class="sub">🔥 火焰(伤害) 和 💜 生命(回血) 已自动装备，再选 <b>3</b> 个技能</div>
+    <div class="skill-select-grid" id="skillSelectGrid"></div>
+    <div class="select-count" id="selectCount">已选 0/3</div>
+    <button class="primary-btn" id="confirmSkillBtn" onclick="confirmSkills()" disabled>确认出战</button>
+  </div>
+</div>
+
+<!-- Victory screen -->
+<div class="overlay" id="victoryOverlay">
+  <div class="overlay-box">
+    <h2 style="color:#2ecc71">Boss 击败!</h2>
+    <div class="sub" id="victoryLevel">第 1 关通过</div>
+    <div style="font-size:14px;color:#aaa;margin-bottom:8px">选择一个新技能奖励</div>
+    <div class="victory-reward" id="rewardList"></div>
+    <button class="primary-btn" id="rewardBtn" onclick="confirmReward()" disabled>进入下一关</button>
+  </div>
+</div>
+
+<!-- Game over screen -->
+<div class="overlay" id="gameOverOverlay">
+  <div class="overlay-box">
+    <h2 style="color:#e74c3c">你被击败了</h2>
+    <div class="sub" id="finalLevel">第 1 关</div>
+    <div style="font-size:13px;color:#888">总伤害</div>
+    <div style="font-size:48px;font-weight:bold;color:#f39c12;text-shadow:0 0 20px rgba(243,156,18,0.4)" id="finalScore">0</div>
+    <button class="primary-btn" onclick="fullRestart()">重新开始</button>
+  </div>
+</div>
+
+<!-- Game -->
+<div class="game-container" id="gameContainer" style="display:none">
+  <div class="board-section">
+    <div class="board" id="board"></div>
+    <div class="board-hint" id="boardHint">点击方块选中同色区域</div>
+    <div class="bags-section">
+      <div class="bag-icon">🎁</div>
+      <div class="bag-info">
+        <div class="bag-count-text">福袋 x <span id="bagsCount">0</span></div>
+        <div class="bag-sub">填充面板空位</div>
+      </div>
+      <button class="bag-btn" id="bagBtn" onclick="useBag()" disabled>开启</button>
+    </div>
+  </div>
+  <div class="battle-panel">
+    <div class="battle-arena" id="battleArena">
+      <div class="level-tag" id="levelTag">第 1 关</div>
+      <div class="boss-area">
+        <div class="boss-sprite" id="bossSprite">
+          <div class="boss-horn left"></div>
+          <div class="boss-horn right"></div>
+          <div class="boss-body">
+            <div class="boss-eye left"></div>
+            <div class="boss-eye right"></div>
+            <div class="boss-mouth"></div>
+          </div>
+        </div>
+        <div class="boss-name-tag" id="bossName">暗影魔王</div>
+        <div class="boss-hp-bar">
+          <div class="boss-hp-fill" id="bossHpFill" style="width:100%"></div>
+          <div class="boss-hp-text" id="bossHpText">300 / 300</div>
+        </div>
+        <div class="boss-attack-bar">
+          <div class="boss-attack-fill" id="bossAttackFill"></div>
+        </div>
+      </div>
+      <div class="vs-divider">- VS -</div>
+      <div class="player-area">
+        <div class="player-sprite" id="playerSprite">
+          <div class="player-body">
+            <div class="player-eye left"></div>
+            <div class="player-eye right"></div>
+            <div class="player-smile"></div>
+          </div>
+        </div>
+        <div class="player-name-tag">勇者</div>
+        <div class="player-hp-bar">
+          <div class="player-hp-fill" id="hpFill" style="width:100%"></div>
+          <div class="player-hp-text" id="hpText">100 / 100</div>
+        </div>
+      </div>
+    </div>
+    <div class="buffs-bar" id="buffs"></div>
+    <div class="damage-display">
+      <div class="damage-label">总伤害输出</div>
+      <div class="damage-number" id="totalDamage">0</div>
+    </div>
+    <div class="game-timer" id="gameTimer">00:00</div>
+    <div class="skills-section">
+      <div class="skills-label">技能</div>
+      <div id="skills"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLS = 10, ROWS = 10;
+const SMALL_THRESHOLD = 8, FULL_THRESHOLD = 16, OVERFLOW_THRESHOLD = 24;
+const CELL_SHAPES = { red: '◆', blue: '●', green: '▲', yellow: '★', purple: '♥', orange: '■', cyan: '✦', pink: '♣' };
+
+// All skills definition
+const ALL_SKILLS = {
+  red:    { color: 'red',    name: '火焰', desc: '直接伤害',   icon: '🔥', core: true },
+  purple: { color: 'purple', name: '生命', desc: '恢复生命值', icon: '💜', core: true },
+  blue:   { color: 'blue',   name: '寒冰', desc: '护盾抵挡',   icon: '🛡', core: false },
+  green:  { color: 'green',  name: '剧毒', desc: '持续伤害',   icon: '🧪', core: false },
+  yellow: { color: 'yellow', name: '狂暴', desc: '攻击力提升', icon: '⚡', core: false },
+  orange: { color: 'orange', name: '烈焰', desc: '范围爆炸伤害', icon: '💣', core: false },
+  cyan:   { color: 'cyan',   name: '冰霜', desc: 'Boss减速',  icon: '❄️', core: false },
+  pink:   { color: 'pink',   name: '吸血', desc: '伤害转回血', icon: '🩸', core: false },
+};
+const OPTIONAL_SKILLS = Object.keys(ALL_SKILLS).filter(k => !ALL_SKILLS[k].core);
+
+// Game state
+let grid = [];
+let playerHP = 100, maxHP = 100;
+let bossHP = 300, bossMaxHP = 300;
+let bossBaseDamage = 3, bossAttackInterval = 6;
+let totalDamage = 0;
+let level = 1;
+let energy = {};
+let bags = 1;
+let gameRunning = false;
+let gameTime = 0;
+let bossAttackTimer = 0;
+let atkBuff = 0, atkBuffTime = 0;
+let shieldCount = 0;
+let dotDamage = 0, dotTime = 0, dotInterval = 0;
+let bossSlowed = false, bossSlowTime = 0;
+let lifeStealActive = false, lifeStealTime = 0;
+let lastTime = 0;
+let selectedGroup = null, selectedColor = null;
+
+// Skill loadout
+let equippedSkills = ['red', 'purple']; // always equipped
+let chosenSkills = []; // 3 chosen by player
+let unlockedOptional = ['blue', 'green', 'yellow']; // starts with 3 unlocked
+let activeSkills = []; // equippedSkills + chosenSkills for current run
+let boardColors = []; // colors on the board match active skills
+
+// Skill select state
+let selectState = [];
+let rewardChoice = null;
+
+// ===== SKILL SELECT =====
+function showSkillSelect() {
+  document.getElementById('startOverlay').classList.remove('show');
+  document.getElementById('skillSelectOverlay').classList.add('show');
+  selectState = [];
+  renderSkillSelect();
+}
+
+function renderSkillSelect() {
+  const grid = document.getElementById('skillSelectGrid');
+  grid.innerHTML = '';
+  unlockedOptional.forEach(key => {
+    const sk = ALL_SKILLS[key];
+    const isSelected = selectState.includes(key);
+    const isFull = selectState.length >= 3 && !isSelected;
+    const item = document.createElement('div');
+    item.className = 'skill-select-item' + (isSelected ? ' selected' : '') + (isFull ? ' locked' : '');
+    item.innerHTML = `
+      <div class="skill-select-icon">${sk.icon}</div>
+      <div class="skill-select-info">
+        <div class="skill-select-name">${sk.name}</div>
+        <div class="skill-select-desc">${sk.desc}</div>
+      </div>
+      ${isSelected ? '<div class="skill-select-tag">已选</div>' : ''}
+    `;
+    if (!isFull || isSelected) {
+      item.onclick = () => {
+        if (isSelected) selectState = selectState.filter(s => s !== key);
+        else if (selectState.length < 3) selectState.push(key);
+        renderSkillSelect();
+      };
+    }
+    grid.appendChild(item);
+  });
+  document.getElementById('selectCount').textContent = `已选 ${selectState.length}/3`;
+  document.getElementById('confirmSkillBtn').disabled = selectState.length !== 3;
+}
+
+function confirmSkills() {
+  chosenSkills = [...selectState];
+  activeSkills = [...equippedSkills, ...chosenSkills];
+  boardColors = activeSkills.map(s => s); // board colors = active skill colors
+  document.getElementById('skillSelectOverlay').classList.remove('show');
+  document.getElementById('gameContainer').style.display = 'flex';
+  startLevel();
+}
+
+// ===== VICTORY =====
+function showVictory() {
+  gameRunning = false;
+  document.getElementById('victoryOverlay').classList.add('show');
+  document.getElementById('victoryLevel').textContent = `第 ${level} 关通过`;
+  rewardChoice = null;
+
+  // Offer skills not yet unlocked
+  const locked = OPTIONAL_SKILLS.filter(k => !unlockedOptional.includes(k));
+  const rewardList = document.getElementById('rewardList');
+  rewardList.innerHTML = '';
+
+  if (locked.length === 0) {
+    rewardList.innerHTML = '<div style="color:#888;text-align:center;padding:16px">所有技能已解锁!</div>';
+    document.getElementById('rewardBtn').disabled = false;
+    document.getElementById('rewardBtn').textContent = '进入下一关';
+    return;
+  }
+
+  // Offer up to 3 random locked skills
+  const shuffled = locked.sort(() => Math.random() - 0.5).slice(0, 3);
+  shuffled.forEach(key => {
+    const sk = ALL_SKILLS[key];
+    const item = document.createElement('div');
+    item.className = 'reward-item';
+    item.innerHTML = `
+      <div class="reward-icon">${sk.icon}</div>
+      <div class="reward-info">
+        <div class="reward-name">${sk.name} <span class="new-badge">NEW</span></div>
+        <div class="reward-desc">${sk.desc}</div>
+      </div>
+    `;
+    item.onclick = () => {
+      document.querySelectorAll('.reward-item').forEach(i => i.classList.remove('selected'));
+      item.classList.add('selected');
+      rewardChoice = key;
+      document.getElementById('rewardBtn').disabled = false;
+    };
+    rewardList.appendChild(item);
+  });
+  document.getElementById('rewardBtn').disabled = true;
+  document.getElementById('rewardBtn').textContent = '选择技能并进入下一关';
+}
+
+function confirmReward() {
+  if (rewardChoice) {
+    unlockedOptional.push(rewardChoice);
+  }
+  document.getElementById('victoryOverlay').classList.remove('show');
+  level++;
+  // Go to skill select for next level
+  showSkillSelect();
+}
+
+// ===== GAME OVER =====
+function gameOverScreen() {
+  gameRunning = false;
+  document.getElementById('gameOverOverlay').classList.add('show');
+  document.getElementById('finalScore').textContent = totalDamage;
+  document.getElementById('finalLevel').textContent = `第 ${level} 关`;
+}
+
+function fullRestart() {
+  document.getElementById('gameOverOverlay').classList.remove('show');
+  document.getElementById('gameContainer').style.display = 'none';
+  level = 1;
+  totalDamage = 0;
+  unlockedOptional = ['blue', 'green', 'yellow'];
+  document.getElementById('startOverlay').classList.add('show');
+}
+
+// ===== LEVEL =====
+function startLevel() {
+  // Boss scales with level
+  bossMaxHP = 200 + level * 100;
+  bossHP = bossMaxHP;
+  bossBaseDamage = 2 + level;
+  bossAttackInterval = Math.max(2, 7 - level * 0.5);
+
+  playerHP = maxHP;
+  energy = {};
+  activeSkills.forEach(s => energy[s] = 0);
+  bags = 1;
+  gameTime = 0;
+  bossAttackTimer = 0;
+  atkBuff = 0; atkBuffTime = 0;
+  shieldCount = 0;
+  dotDamage = 0; dotTime = 0; dotInterval = 0;
+  bossSlowed = false; bossSlowTime = 0;
+  lifeStealActive = false; lifeStealTime = 0;
+  selectedGroup = null; selectedColor = null;
+  lastTime = 0;
+
+  document.getElementById('levelTag').textContent = `第 ${level} 关`;
+  document.getElementById('bossName').textContent = getBossName(level);
+  document.getElementById('totalDamage').textContent = totalDamage;
+  document.getElementById('gameTimer').textContent = '00:00';
+
+  initGrid();
+  renderBoard(); renderHP(); renderBossHP(); renderSkills(); renderBuffs(); updateBags();
+  gameRunning = true;
+  requestAnimationFrame(gameLoop);
+}
+
+function getBossName(lv) {
+  const names = ['暗影魔王', '炎魔领主', '冰霜巨兽', '毒雾之王', '雷霆狂徒', '虚空之眼', '灭世龙王', '深渊主宰'];
+  return names[(lv - 1) % names.length];
+}
+
+// ===== GRID =====
+function initGrid() {
+  grid = [];
+  for (let r = 0; r < ROWS; r++) {
+    grid[r] = [];
+    for (let c = 0; c < COLS; c++)
+      grid[r][c] = boardColors[Math.floor(Math.random() * boardColors.length)];
+  }
+}
+
+function renderBoard() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      if (grid[r][c]) {
+        cell.classList.add('color-' + grid[r][c]);
+        cell.dataset.row = r; cell.dataset.col = c;
+        cell.dataset.shape = CELL_SHAPES[grid[r][c]] || '';
+        if (selectedGroup && selectedGroup.some(s => s.r === r && s.c === c)) {
+          cell.classList.add('highlight');
+          if (selectedGroup[0].r === r && selectedGroup[0].c === c) {
+            const badge = document.createElement('div');
+            badge.className = 'highlight-count';
+            badge.textContent = selectedGroup.length;
+            cell.appendChild(badge);
+          }
+        }
+        cell.addEventListener('click', () => onCellClick(r, c));
+      } else { cell.classList.add('empty'); }
+      board.appendChild(cell);
+    }
+  }
+}
+
+function getConnected(r, c, color, visited) {
+  if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return [];
+  if (visited[r * COLS + c]) return [];
+  if (grid[r][c] !== color) return [];
+  visited[r * COLS + c] = true;
+  let cells = [{ r, c }];
+  cells = cells.concat(getConnected(r-1,c,color,visited), getConnected(r+1,c,color,visited), getConnected(r,c-1,color,visited), getConnected(r,c+1,color,visited));
+  return cells;
+}
+
+function calcEnergy(count) {
+  if (count <= 2) return 2;
+  if (count <= 3) return 4;
+  if (count <= 4) return 7;
+  if (count <= 5) return 11;
+  return 11 + (count - 5) * 3;
+}
+
+function onCellClick(r, c) {
+  if (!gameRunning) return;
+  const color = grid[r][c];
+  if (!color) return;
+  const visited = {};
+  const connected = getConnected(r, c, color, visited);
+  if (connected.length < 2) { clearSelection(); return; }
+  if (selectedGroup && selectedColor === color && selectedGroup.some(s => s.r === r && s.c === c)) {
+    eliminateGroup(selectedGroup, color); return;
+  }
+  selectedGroup = connected; selectedColor = color;
+  const eg = calcEnergy(connected.length);
+  const sk = ALL_SKILLS[color];
+  const hint = document.getElementById('boardHint');
+  hint.textContent = `${connected.length} 个 | +${eg} ${sk ? sk.icon : ''} | 再次点击消除`;
+  hint.className = 'board-hint active';
+  renderBoard();
+}
+
+function clearSelection() {
+  selectedGroup = null; selectedColor = null;
+  document.getElementById('boardHint').textContent = '点击方块选中同色区域';
+  document.getElementById('boardHint').className = 'board-hint';
+  renderBoard();
+}
+
+function eliminateGroup(group, color) {
+  const eg = calcEnergy(group.length);
+  document.querySelectorAll('.cell.highlight').forEach(c => { c.classList.remove('highlight'); c.classList.add('eliminating'); });
+  const center = group[Math.floor(group.length / 2)];
+  const el = document.querySelector(`[data-row="${center.r}"][data-col="${center.c}"]`);
+  if (el) { const rect = el.getBoundingClientRect(); showFloat(rect.left + 20, rect.top, `+${eg} ${ALL_SKILLS[color]?.icon||''}`, getColorHex(color)); }
+  setTimeout(() => {
+    group.forEach(({ r, c }) => { grid[r][c] = null; });
+    if (energy[color] !== undefined) energy[color] += eg;
+    selectedGroup = null; selectedColor = null;
+    document.getElementById('boardHint').textContent = '点击方块选中同色区域';
+    document.getElementById('boardHint').className = 'board-hint';
+    applyGravity(); renderBoard(); renderSkills(); checkBoardEmpty();
+    if (energy[color] !== undefined && energy[color] >= OVERFLOW_THRESHOLD) {
+      setTimeout(() => triggerOverflow(color), 200);
+    }
+  }, 280);
+}
+
+function applyGravity() {
+  for (let c = 0; c < COLS; c++) {
+    let w = ROWS - 1;
+    for (let r = ROWS - 1; r >= 0; r--) { if (grid[r][c] !== null) { grid[w][c] = grid[r][c]; if (w !== r) grid[r][c] = null; w--; } }
+    for (let r = w; r >= 0; r--) grid[r][c] = null;
+  }
+  let wc = 0;
+  for (let c = 0; c < COLS; c++) {
+    if (grid[ROWS-1][c] !== null) {
+      if (wc !== c) { for (let r = 0; r < ROWS; r++) { grid[r][wc] = grid[r][c]; grid[r][c] = null; } }
+      wc++;
+    }
+  }
+}
+
+function checkBoardEmpty() {
+  let hasMove = false;
+  for (let r = 0; r < ROWS && !hasMove; r++)
+    for (let c = 0; c < COLS && !hasMove; c++) {
+      if (!grid[r][c]) continue;
+      const v = {};
+      if (getConnected(r, c, grid[r][c], v).length >= 2) hasMove = true;
+    }
+  if (!hasMove && bags === 0) { bags = 1; updateBags(); }
+}
+
+// ===== SKILLS =====
+function calcOverflowDamage(e) {
+  const over = e - OVERFLOW_THRESHOLD;
+  return Math.floor(150 * Math.pow(2, over / 8));
+}
+
+function triggerOverflow(color) {
+  if (!gameRunning) return;
+  const e = energy[color];
+  if (e < OVERFLOW_THRESHOLD) return;
+  energy[color] = 0;
+  const mult = 1 + atkBuff;
+  fireProjectile('player');
+  const overDmg = calcOverflowDamage(e);
+
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  showFloat(cx, cy - 80, `💥 溢出!`, '#ff0');
+
+  switch (color) {
+    case 'red': { let d = Math.floor(overDmg * mult); dealBossDamage(d); showFloat(cx, cy - 40, `🔥 ${d}`, '#e74c3c'); break; }
+    case 'blue': { shieldCount += 5; let d = Math.floor(overDmg * 0.3 * mult); dealBossDamage(d); showFloat(cx, cy - 40, `🛡 +5 反伤${d}`, '#3498db'); break; }
+    case 'green': { let dd = Math.ceil(12 * Math.pow(1.5, (e-OVERFLOW_THRESHOLD)/8) * mult); dotDamage = dd; dotTime = 15; dotInterval = 0; showFloat(cx, cy - 40, `🧪 ${dd}/s 15秒`, '#2ecc71'); break; }
+    case 'yellow': { let b = 1.0 + (e-OVERFLOW_THRESHOLD)*0.15; atkBuff += b; atkBuffTime = Math.max(atkBuffTime, 60); showFloat(cx, cy - 40, `⚡ +${Math.round(b*100)}%`, '#f39c12'); break; }
+    case 'purple': { let h = Math.min(maxHP, 60 + (e-OVERFLOW_THRESHOLD)*3); playerHP = Math.min(maxHP, playerHP + h); showFloat(cx, cy - 40, `💜 +${h} HP`, '#9b59b6'); break; }
+    case 'orange': { let d = Math.floor(overDmg * 1.5 * mult); dealBossDamage(d); showFloat(cx, cy - 40, `💣 ${d}`, '#d35400'); break; }
+    case 'cyan': { bossSlowed = true; bossSlowTime = 15 + (e-OVERFLOW_THRESHOLD); showFloat(cx, cy - 40, `❄️ 减速${Math.ceil(bossSlowTime)}秒`, '#0e8c7f'); break; }
+    case 'pink': { let d = Math.floor(overDmg * 0.8 * mult); dealBossDamage(d); let h = Math.floor(d * 0.5); playerHP = Math.min(maxHP, playerHP + h); showFloat(cx, cy - 40, `🩸 ${d}伤 +${h}血`, '#c44569'); break; }
+  }
+  bags += 1;
+  document.body.classList.add('screen-shake');
+  setTimeout(() => document.body.classList.remove('screen-shake'), 400);
+  updateBags(); renderSkills(); renderHP(); renderBuffs();
+}
+
+function onSkillClick(color) {
+  if (!gameRunning || energy[color] === undefined) return;
+  if (energy[color] < SMALL_THRESHOLD || energy[color] >= OVERFLOW_THRESHOLD) return;
+  const e = energy[color];
+  let tier = e >= FULL_THRESHOLD ? 'full' : 'small';
+  energy[color] = 0;
+  const mult = 1 + atkBuff;
+  fireProjectile('player');
+  const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+
+  switch (color) {
+    case 'red': { let d = Math.floor((tier==='small'?30:80) * mult); dealBossDamage(d); showFloat(cx, cy-50, `🔥 ${d}`, '#e74c3c'); break; }
+    case 'blue': { let s = tier==='small'?1:3; shieldCount += s; showFloat(cx, cy, `🛡 +${s}`, '#3498db'); break; }
+    case 'green': { let dd = Math.ceil((tier==='small'?5:8)*mult), dt = tier==='small'?6:10; dotDamage=dd; dotTime=dt; dotInterval=0; showFloat(cx, cy, `🧪 ${dd}/s ${dt}秒`, '#2ecc71'); break; }
+    case 'yellow': { let b = tier==='small'?0.2:0.5, bt = tier==='small'?30:45; atkBuff+=b; atkBuffTime=Math.max(atkBuffTime,bt); showFloat(cx, cy, `⚡ +${Math.round(b*100)}%`, '#f39c12'); break; }
+    case 'purple': { let h = tier==='small'?15:35; playerHP = Math.min(maxHP, playerHP+h); showFloat(cx, cy, `💜 +${h}`, '#9b59b6'); break; }
+    case 'orange': { let d = Math.floor((tier==='small'?40:100)*mult); dealBossDamage(d); showFloat(cx, cy-50, `💣 ${d}`, '#d35400'); break; }
+    case 'cyan': { let t = tier==='small'?5:10; bossSlowed=true; bossSlowTime=t; showFloat(cx, cy, `❄️ 减速${t}秒`, '#0e8c7f'); break; }
+    case 'pink': { let d = Math.floor((tier==='small'?20:60)*mult); dealBossDamage(d); let h=Math.floor(d*0.5); playerHP=Math.min(maxHP,playerHP+h); showFloat(cx, cy, `🩸 ${d}伤+${h}血`, '#c44569'); break; }
+  }
+  bags += 1;
+  updateBags(); renderSkills(); renderHP(); renderBuffs();
+}
+
+function dealBossDamage(dmg) {
+  totalDamage += dmg;
+  bossHP = Math.max(0, bossHP - dmg);
+  document.getElementById('totalDamage').textContent = totalDamage;
+  renderBossHP();
+  const bs = document.getElementById('bossSprite');
+  bs.classList.add('hit'); setTimeout(() => bs.classList.remove('hit'), 300);
+  const prev = Math.floor((totalDamage - dmg) / 200), curr = Math.floor(totalDamage / 200);
+  if (curr > prev) { bags += (curr - prev); updateBags(); showFloat(window.innerWidth/2, window.innerHeight/2+40, `🎁 里程碑!`, '#f39c12'); }
+  if (bossHP <= 0) { showVictory(); }
+}
+
+function renderBossHP() {
+  const pct = Math.max(0, bossHP / bossMaxHP * 100);
+  document.getElementById('bossHpFill').style.width = pct + '%';
+  document.getElementById('bossHpText').textContent = `${Math.ceil(bossHP)} / ${bossMaxHP}`;
+}
+
+function fireProjectile(from) {
+  const arena = document.getElementById('battleArena');
+  const proj = document.createElement('div');
+  proj.className = 'projectile ' + (from === 'boss' ? 'projectile-boss' : 'projectile-player');
+  proj.style.left = (arena.offsetWidth / 2 - 6) + 'px';
+  arena.appendChild(proj);
+  setTimeout(() => proj.remove(), 500);
+}
+
+function useBag() {
+  if (bags <= 0 || !gameRunning) return;
+  bags--;
+  const empty = [];
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!grid[r][c]) empty.push({r,c});
+  const fill = Math.min(empty.length, 8 + Math.floor(Math.random() * 5));
+  for (let i = empty.length - 1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [empty[i],empty[j]]=[empty[j],empty[i]]; }
+  for (let i = 0; i < fill; i++) grid[empty[i].r][empty[i].c] = boardColors[Math.floor(Math.random() * boardColors.length)];
+  applyGravity(); clearSelection(); renderBoard(); updateBags();
+}
+
+function updateBags() { document.getElementById('bagsCount').textContent = bags; document.getElementById('bagBtn').disabled = bags <= 0; }
+
+function renderHP() {
+  const pct = Math.max(0, playerHP / maxHP * 100);
+  document.getElementById('hpFill').style.width = pct + '%';
+  document.getElementById('hpText').textContent = `${Math.ceil(playerHP)} / ${maxHP}`;
+  const fill = document.getElementById('hpFill');
+  if (pct > 50) fill.style.background = 'linear-gradient(90deg, #27ae60, #2ecc71)';
+  else if (pct > 25) fill.style.background = 'linear-gradient(90deg, #f39c12, #e67e22)';
+  else fill.style.background = 'linear-gradient(90deg, #e74c3c, #c0392b)';
+}
+
+function renderSkills() {
+  const container = document.getElementById('skills');
+  container.innerHTML = '';
+  activeSkills.forEach(color => {
+    const sk = ALL_SKILLS[color];
+    const e = energy[color] || 0;
+    const canRelease = e >= SMALL_THRESHOLD && e < OVERFLOW_THRESHOLD;
+    let tierLabel = '', tierClass = '';
+    if (e >= FULL_THRESHOLD && e < OVERFLOW_THRESHOLD) { tierLabel = '满槽释放'; tierClass = 'tier-full'; }
+    else if (e >= SMALL_THRESHOLD && e < OVERFLOW_THRESHOLD) { tierLabel = '释放'; tierClass = 'tier-small'; }
+
+    const btn = document.createElement('div');
+    let cls = 'skill-btn';
+    if (canRelease) cls += ` ready ready-${color}`;
+    else cls += ' locked';
+    btn.className = cls;
+    btn.onclick = () => onSkillClick(color);
+
+    const displayMax = OVERFLOW_THRESHOLD;
+    const pct = Math.min(100, e / displayMax * 100);
+    const barColor = getColorHex(color);
+    const smallPct = (SMALL_THRESHOLD / displayMax * 100);
+    const fullPct = (FULL_THRESHOLD / displayMax * 100);
+    const energyLabel = `${e}/${OVERFLOW_THRESHOLD}`;
+
+    btn.innerHTML = `
+      <div class="skill-icon-box color-${color}">${sk.icon}</div>
+      <div class="skill-info">
+        <div class="skill-name">${sk.name} - ${sk.desc} <span style="color:#888;font-size:10px">${energyLabel}</span></div>
+        <div class="skill-bar-bg"><div class="skill-bar-fill" style="width:${pct}%;background:${barColor}"></div></div>
+        <div class="skill-bar-markers">
+          <div class="skill-marker" style="left:${smallPct}%"></div>
+          <div class="skill-marker" style="left:${fullPct}%"></div>
+        </div>
+      </div>
+      ${tierLabel ? `<div class="skill-release-badge ${tierClass}">${tierLabel}</div>` : ''}
+    `;
+    container.appendChild(btn);
+  });
+}
+
+function renderBuffs() {
+  const el = document.getElementById('buffs');
+  let html = '';
+  if (shieldCount > 0) html += `<span class="buff-tag" style="color:#3498db">🛡 x${shieldCount}</span>`;
+  if (atkBuff > 0) html += `<span class="buff-tag" style="color:#f39c12">⚡ +${Math.round(atkBuff*100)}% (${Math.ceil(atkBuffTime)}s)</span>`;
+  if (dotTime > 0) html += `<span class="buff-tag" style="color:#2ecc71">🧪 ${dotDamage}/s (${Math.ceil(dotTime)}s)</span>`;
+  if (bossSlowed) html += `<span class="buff-tag" style="color:#0e8c7f">❄️ Boss减速 (${Math.ceil(bossSlowTime)}s)</span>`;
+  if (lifeStealActive) html += `<span class="buff-tag" style="color:#c44569">🩸 吸血</span>`;
+  el.innerHTML = html;
+}
+
+function getColorHex(color) {
+  return { red:'#e74c3c', blue:'#3498db', green:'#2ecc71', yellow:'#f39c12', purple:'#9b59b6', orange:'#d35400', cyan:'#0e8c7f', pink:'#c44569' }[color] || '#fff';
+}
+
+function showFloat(x, y, text, color) {
+  const el = document.createElement('div');
+  el.className = 'float-dmg'; el.textContent = text;
+  el.style.left = x + 'px'; el.style.top = y + 'px'; el.style.color = color;
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1000);
+}
+
+function formatTime(s) { return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(Math.floor(s%60)).padStart(2,'0')}`; }
+
+// ===== BOSS =====
+function bossAttack() {
+  let dmg = bossBaseDamage;
+  fireProjectile('boss');
+  if (shieldCount > 0) {
+    shieldCount--;
+    showFloat(window.innerWidth/2-100, 100, `🛡 抵挡!`, '#3498db');
+    renderBuffs(); return;
+  }
+  playerHP -= dmg;
+  const ps = document.getElementById('playerSprite');
+  ps.classList.add('hit'); setTimeout(() => ps.classList.remove('hit'), 300);
+  showFloat(window.innerWidth/2-100, 200, `-${dmg}`, '#e74c3c');
+  renderHP();
+  if (playerHP <= 0) gameOverScreen();
+}
+
+function gameLoop(timestamp) {
+  if (!gameRunning) return;
+  if (!lastTime) lastTime = timestamp;
+  const dt = (timestamp - lastTime) / 1000;
+  lastTime = timestamp;
+  gameTime += dt;
+
+  // Boss attack
+  const interval = bossSlowed ? bossAttackInterval * 2 : bossAttackInterval;
+  bossAttackTimer += dt;
+  document.getElementById('bossAttackFill').style.width = Math.min(100, bossAttackTimer / interval * 100) + '%';
+  if (bossAttackTimer >= interval) { bossAttackTimer = 0; bossAttack(); }
+
+  // DOT
+  if (dotTime > 0) {
+    dotInterval += dt;
+    if (dotInterval >= 1) { dotInterval = 0; dealBossDamage(dotDamage); }
+    dotTime -= dt;
+    if (dotTime <= 0) { dotTime = 0; dotDamage = 0; }
+  }
+
+  // Buffs
+  if (atkBuffTime > 0) { atkBuffTime -= dt; if (atkBuffTime <= 0) { atkBuffTime = 0; atkBuff = 0; } }
+  if (bossSlowTime > 0) { bossSlowTime -= dt; if (bossSlowTime <= 0) { bossSlowTime = 0; bossSlowed = false; } }
+
+  renderBuffs();
+  document.getElementById('gameTimer').textContent = formatTime(gameTime);
+  requestAnimationFrame(gameLoop);
+}
+</script>
+</body>
+</html>
