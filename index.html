@@ -471,6 +471,7 @@ let bossSlowed = false, bossSlowTime = 0;
 let lifeStealActive = false, lifeStealTime = 0;
 let lastTime = 0;
 let selectedGroup = null, selectedColor = null;
+let animating = false;
 
 // Skill loadout
 let equippedSkills = ['red', 'purple']; // always equipped
@@ -621,6 +622,7 @@ function startLevel() {
   bossSlowed = false; bossSlowTime = 0;
   lifeStealActive = false; lifeStealTime = 0;
   selectedGroup = null; selectedColor = null;
+  animating = false;
   lastTime = 0;
 
   document.getElementById('levelTag').textContent = `第 ${level} 关`;
@@ -695,7 +697,7 @@ function calcEnergy(count) {
 }
 
 function onCellClick(r, c) {
-  if (!gameRunning) return;
+  if (!gameRunning || animating) return;
   const color = grid[r][c];
   if (!color) return;
   const visited = {};
@@ -721,6 +723,7 @@ function clearSelection() {
 }
 
 function eliminateGroup(group, color) {
+  animating = true;
   const eg = calcEnergy(group.length);
   document.querySelectorAll('.cell.highlight').forEach(c => { c.classList.remove('highlight'); c.classList.add('eliminating'); });
   const center = group[Math.floor(group.length / 2)];
@@ -733,6 +736,7 @@ function eliminateGroup(group, color) {
     document.getElementById('boardHint').textContent = '点击方块选中同色区域';
     document.getElementById('boardHint').className = 'board-hint';
     applyGravity(); renderBoard(); renderSkills(); checkBoardEmpty();
+    animating = false;
     if (energy[color] !== undefined && energy[color] >= OVERFLOW_THRESHOLD) {
       setTimeout(() => triggerOverflow(color), 200);
     }
@@ -851,7 +855,7 @@ function fireProjectile(from) {
 }
 
 function useBag() {
-  if (bags <= 0 || !gameRunning) return;
+  if (bags <= 0 || !gameRunning || animating) return;
   bags--;
   const empty = [];
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (!grid[r][c]) empty.push({r,c});
